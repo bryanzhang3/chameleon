@@ -20,3 +20,9 @@ venv/
 # Generated run artifacts
 output/*
 !output/.gitkeep
+
+# Harness artifacts
+harness/tasks/
+harness/runs/
+harness/node_modules/
+harness/package-lock.json

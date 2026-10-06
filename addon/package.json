@@ -1,0 +1,18 @@
+{
+  "name": "chameleon-express-viewer",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Adobe Express add-on: place a CHAMELEON engine output JSON on a new Express page.",
+  "type": "module",
+  "scripts": {
+    "clean": "ccweb-add-on-scripts clean",
+    "build": "ccweb-add-on-scripts build",
+    "start": "ccweb-add-on-scripts start",
+    "package": "ccweb-add-on-scripts package",
+    "test": "node test/run-playwright.mjs"
+  },
+  "devDependencies": {
+    "@adobe/ccweb-add-on-scripts": "3.11.0",
+    "playwright": "1.63.0"
+  }
+}

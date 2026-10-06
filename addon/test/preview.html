@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en">
+    <head>
+        <meta charset="UTF-8" />
+        <title>CHAMELEON viewer - mock canvas preview</title>
+        <!--
+            Draws the same commands the add-on sends to Express, with a plain 2D canvas, so the
+            pure logic in src/ui/core.js can be checked without Express.
+            Serve from the repo root and open:
+              /addon/test/preview.html?design=/output/<task>_output.json&assets=/brand_kit/assets/&overlay=1
+        -->
+        <style>
+            @font-face { font-family: "Solstice Serif"; src: url("../../brand_kit/fonts/SolsticeSerif-Regular.ttf"); }
+            @font-face { font-family: "Solstice Serif"; font-weight: bold; src: url("../../brand_kit/fonts/SolsticeSerif-Bold.ttf"); }
+            @font-face { font-family: "Solstice Serif"; font-style: italic; src: url("../../brand_kit/fonts/SolsticeSerif-Italic.ttf"); }
+            @font-face { font-family: "Solstice Sans"; src: url("../../brand_kit/fonts/SolsticeSans-Regular.ttf"); }
+            @font-face { font-family: "Solstice Sans"; font-weight: bold; src: url("../../brand_kit/fonts/SolsticeSans-Bold.ttf"); }
+            @font-face { font-family: "Solstice Sans"; font-style: italic; src: url("../../brand_kit/fonts/SolsticeSans-Italic.ttf"); }
+            @font-face { font-family: "Solstice Sans"; font-weight: bold; font-style: italic; src: url("../../brand_kit/fonts/SolsticeSans-BoldItalic.ttf"); }
+            body { margin: 0; background: #888; font: 12px system-ui, sans-serif; }
+            #canvas { display: block; background: #fff; }
+            pre { margin: 8px; white-space: pre-wrap; }
+        </style>
+    </head>
+    <body>
+        <canvas id="canvas"></canvas>
+        <pre id="log"></pre>
+        <script type="module">
+            import { parseDesignFile, buildDrawCommands, assetKey, unitColorToCss } from "../src/ui/core.js";
+
+            const params = new URLSearchParams(location.search);
+            const designUrl = params.get("design");
+            const assetsBase = params.get("assets") || "";
+            const overlay = params.get("overlay") === "1";
+
+            async function loadImage(url) {
+                const img = new Image();
+                img.src = url;
+                await img.decode();
+                return img;
+            }
+
+            function withTransform(ctx, cmd, draw) {
+                ctx.save();
+                ctx.globalAlpha = cmd.opacity;
+                if (cmd.rotation) {
+                    ctx.translate(cmd.pivot.x, cmd.pivot.y);
+                    ctx.rotate((cmd.rotation * Math.PI) / 180);
+                    ctx.translate(-cmd.pivot.x, -cmd.pivot.y);
+                }
+                draw();
+                ctx.restore();
+            }
+
+            function wrapLines(ctx, text, maxWidth, letterSpacing) {
+                const measure = s => ctx.measureText(s).width + letterSpacing * s.length;
+                const lines = [];
+                for (const para of text.split("\n")) {
+                    let line = "";
+                    for (const word of para.split(" ")) {
+                        const candidate = line ? `${line} ${word}` : word;
+                        if (line && measure(candidate) > maxWidth) {
+                            lines.push(line);
+                            line = word;
+                        } else {
+                            line = candidate;
+                        }
+                    }
+                    lines.push(line);
+                }
+                return lines;
+            }
+
+            function drawCommand(ctx, cmd, images) {
+                const b = cmd.box;
+                withTransform(ctx, cmd, () => {
+                    switch (cmd.op) {
+                        case "rect":
+                        case "placeholder":
+                            ctx.beginPath();
+                            ctx.roundRect(b.x, b.y, b.w, b.h, cmd.cornerRadius || 0);
+                            ctx.fillStyle = unitColorToCss(cmd.fill);
+                            ctx.fill();
+                            if (cmd.stroke) {
+                                ctx.lineWidth = cmd.stroke.width;
+                                ctx.strokeStyle = unitColorToCss(cmd.stroke.color);
+                                ctx.stroke();
+                            }
+                            if (cmd.op === "placeholder") {
+                                ctx.clip();
+                                ctx.fillStyle = "rgb(120,20,20)";
+                                ctx.font = "10px sans-serif";
+                                ctx.textAlign = "center";
+                                ctx.textBaseline = "middle";
+                                ctx.fillText(`missing: ${cmd.assetId}`, b.x + b.w / 2, b.y + b.h / 2);
+                            }
+                            break;
+                        case "ellipse":
+                            ctx.beginPath();
+                            ctx.ellipse(b.x + b.w / 2, b.y + b.h / 2, b.w / 2, b.h / 2, 0, 0, Math.PI * 2);
+                            ctx.fillStyle = unitColorToCss(cmd.fill);
+                            ctx.fill();
+                            break;
+                        case "line":
+                            ctx.beginPath();
+                            ctx.moveTo(cmd.x1, cmd.y1);
+                            ctx.lineTo(cmd.x2, cmd.y2);
+                            ctx.lineWidth = cmd.width;
+                            ctx.strokeStyle = unitColorToCss(cmd.color);
+                            ctx.stroke();
+                            break;
+                        case "image": {
+                            const c = cmd.clip;
+                            ctx.beginPath();
+                            ctx.rect(c.x, c.y, c.w, c.h);
+                            ctx.clip();
+                            const d = cmd.draw;
+                            ctx.drawImage(images.get(cmd.asset), d.x, d.y, d.w, d.h);
+                            break;
+                        }
+                        case "text": {
+                            const weight = cmd.fontWeight === "bold" ? "bold" : "normal";
+                            const style = cmd.fontStyle === "italic" ? "italic" : "normal";
+                            ctx.font = `${style} ${weight} ${cmd.fontSize}px "${cmd.fontFamily}", sans-serif`;
+                            if ("letterSpacing" in ctx) ctx.letterSpacing = `${cmd.letterSpacing}px`;
+                            ctx.fillStyle = unitColorToCss(cmd.color);
+                            ctx.textBaseline = "top";
+                            ctx.textAlign = cmd.align;
+                            const ax = cmd.align === "center" ? b.x + b.w / 2 : cmd.align === "right" ? b.x + b.w : b.x;
+                            const lines = wrapLines(ctx, cmd.content, b.w, "letterSpacing" in ctx ? 0 : cmd.letterSpacing);
+                            if (!cmd.runs.length) {
+                                lines.forEach((line, i) => ctx.fillText(line, ax, b.y + i * cmd.fontSize * cmd.lineHeight));
+                                break;
+                            }
+                            // style_runs: draw each line char-run by char-run (wrap only drops the
+                            // single space/newline between lines, so offsets advance by len + 1).
+                            const colorAt = k => {
+                                const run = cmd.runs.find(r => k >= r.start && k < r.start + r.length);
+                                return unitColorToCss(run ? run.color : cmd.color);
+                            };
+                            let offset = 0;
+                            ctx.textAlign = "left";
+                            lines.forEach((line, i) => {
+                                const lw = ctx.measureText(line).width;
+                                let x = cmd.align === "center" ? b.x + (b.w - lw) / 2 : cmd.align === "right" ? b.x + b.w - lw : b.x;
+                                let k = 0;
+                                while (k < line.length) {
+                                    const col = colorAt(offset + k);
+                                    let j = k + 1;
+                                    while (j < line.length && colorAt(offset + j) === col) j++;
+                                    const seg = line.slice(k, j);
+                                    ctx.fillStyle = col;
+                                    ctx.fillText(seg, x, b.y + i * cmd.fontSize * cmd.lineHeight);
+                                    x += ctx.measureText(seg).width;
+                                    k = j;
+                                }
+                                offset += line.length + 1;
+                            });
+                            break;
+                        }
+                    }
+                });
+            }
+
+            function drawOverlay(ctx, cmd) {
+                withTransform(ctx, { ...cmd, opacity: 1 }, () => {
+                    const b = cmd.box;
+                    ctx.setLineDash([4, 3]);
+                    ctx.lineWidth = 1;
+                    ctx.strokeStyle = "rgba(255,0,180,0.9)";
+                    ctx.strokeRect(b.x + 0.5, b.y + 0.5, b.w - 1, b.h - 1);
+                    ctx.setLineDash([]);
+                    ctx.font = "10px monospace";
+                    ctx.textBaseline = "top";
+                    ctx.textAlign = "left";
+                    const label = `${cmd.id} z${cmd.z}`;
+                    const tw = ctx.measureText(label).width;
+                    ctx.fillStyle = "rgba(255,0,180,0.85)";
+                    ctx.fillRect(b.x, b.y, tw + 4, 12);
+                    ctx.fillStyle = "#fff";
+                    ctx.fillText(label, b.x + 2, b.y + 1);
+                });
+            }
+
+            async function main() {
+                const text = await (await fetch(designUrl)).text();
+                const parsed = parseDesignFile(text);
+                // Load every asset the design references; a 404 just means "missing".
+                const images = new Map();
+                for (const el of parsed.design.elements) {
+                    if (el.type !== "image" || !el.asset_id) continue;
+                    const key = assetKey(el.asset_id);
+                    if (images.has(key)) continue;
+                    try {
+                        images.set(key, await loadImage(assetsBase + encodeURIComponent(el.asset_id)));
+                    } catch (e) {
+                        /* missing asset -> placeholder */
+                    }
+                }
+                await document.fonts.load('16px "Solstice Serif"');
+                await document.fonts.load('bold 16px "Solstice Serif"');
+                await document.fonts.load('16px "Solstice Sans"');
+                await document.fonts.load('bold 16px "Solstice Sans"');
+
+                const sizes = new Map([...images].map(([k, img]) => [k, { width: img.naturalWidth, height: img.naturalHeight }]));
+                const built = buildDrawCommands(parsed.design, sizes);
+                const canvas = document.getElementById("canvas");
+                canvas.width = built.canvas.width;
+                canvas.height = built.canvas.height;
+                const ctx = canvas.getContext("2d");
+                for (const cmd of built.commands) drawCommand(ctx, cmd, images);
+                if (overlay) for (const cmd of built.commands) drawOverlay(ctx, cmd);
+
+                const warnings = [...parsed.warnings, ...built.warnings];
+                document.getElementById("log").textContent =
+                    `${parsed.kind} ${built.canvas.width}x${built.canvas.height}, ${built.commands.length} commands\n` +
+                    warnings.map(w => `! ${w}`).join("\n");
+                window.__preview = { kind: parsed.kind, canvas: built.canvas, commands: built.commands, warnings };
+            }
+
+            main().catch(e => {
+                document.getElementById("log").textContent = `ERROR ${e.stack || e}`;
+                window.__preview = { error: String(e) };
+            });
+        </script>
+    </body>
+</html>

@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en">
+    <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <title>CHAMELEON Viewer</title>
+        <style>
+            :root {
+                --fg: #222;
+                --muted: #6e6e6e;
+                --line: #e1e1e1;
+                --accent: rgb(82, 88, 228);
+                --accent-hover: rgb(64, 70, 202);
+                --warn-bg: #fff6e5;
+                --warn-fg: #7a4b00;
+                --err-fg: #b3261e;
+            }
+            * {
+                box-sizing: border-box;
+            }
+            body {
+                margin: 0;
+                font-family: "adobe-clean", system-ui, -apple-system, "Segoe UI", sans-serif;
+                font-size: 13px;
+                color: var(--fg);
+                background: #fff;
+            }
+            .container {
+                padding: 16px;
+                display: flex;
+                flex-direction: column;
+                gap: 14px;
+            }
+            h1 {
+                font-size: 15px;
+                margin: 0;
+            }
+            .field {
+                display: flex;
+                flex-direction: column;
+                gap: 4px;
+            }
+            .field label {
+                font-weight: 600;
+            }
+            .hint,
+            .field label.hint {
+                color: var(--muted);
+                font-size: 12px;
+                font-weight: normal;
+            }
+            input[type="file"] {
+                font-size: 12px;
+                max-width: 100%;
+            }
+            button {
+                background-color: var(--accent);
+                border: 1px solid var(--accent);
+                border-radius: 16px;
+                color: #fff;
+                font: inherit;
+                font-weight: 600;
+                height: 32px;
+            }
+            button:disabled {
+                background-color: rgb(177, 177, 177);
+                border-color: rgb(177, 177, 177);
+            }
+            button:not([disabled]):hover {
+                background-color: var(--accent-hover);
+                cursor: pointer;
+            }
+            #status {
+                min-height: 1em;
+            }
+            #status.error {
+                color: var(--err-fg);
+            }
+            #warnings {
+                margin: 0;
+                padding: 8px 8px 8px 24px;
+                background: var(--warn-bg);
+                color: var(--warn-fg);
+                border-radius: 6px;
+                font-size: 12px;
+            }
+            #warnings:empty {
+                display: none;
+            }
+            table {
+                width: 100%;
+                border-collapse: collapse;
+                font-size: 12px;
+                table-layout: fixed;
+            }
+            th,
+            td {
+                text-align: left;
+                padding: 4px 4px;
+                border-bottom: 1px solid var(--line);
+                overflow: hidden;
+                text-overflow: ellipsis;
+                white-space: nowrap;
+                vertical-align: top;
+            }
+            th {
+                color: var(--muted);
+                font-weight: 600;
+            }
+            .z {
+                width: 28px;
+            }
+            tr.missing td {
+                color: var(--err-fg);
+            }
+            .geom {
+                color: var(--muted);
+            }
+        </style>
+    </head>
+    <body>
+        <div class="container">
+            <h1>CHAMELEON Viewer</h1>
+
+            <div class="field">
+                <label for="designFile">Engine output JSON</label>
+                <input type="file" id="designFile" accept=".json,application/json" />
+                <span class="hint">An <code>*_output.json</code>, or a task file (its source design is shown).</span>
+            </div>
+
+            <div class="field">
+                <label for="assetFiles">Assets</label>
+                <input type="file" id="assetFiles" accept="image/png,image/jpeg" multiple />
+                <label for="assetFolder" class="hint">…or pick the whole <code>brand_kit/assets</code> folder:</label>
+                <input type="file" id="assetFolder" webkitdirectory multiple />
+                <span class="hint" id="assetCount">No assets loaded. Missing assets become grey boxes.</span>
+            </div>
+
+            <button id="placeButton" disabled>Place on new page</button>
+            <div id="status" role="status"></div>
+            <ul id="warnings"></ul>
+
+            <table id="summary" hidden>
+                <thead>
+                    <tr>
+                        <th class="z">z</th>
+                        <th>id</th>
+                        <th>what</th>
+                    </tr>
+                </thead>
+                <tbody></tbody>
+            </table>
+        </div>
+        <script type="module" src="ui/index.js"></script>
+    </body>
+</html>
